@@ -16,9 +16,12 @@ COMMITS_PER_LEVEL = {0: 0, 1: 1, 2: 3, 3: 5, 4: 8}
 CANVAS = "canvas.txt"
 
 
-def grid_days(lines, year):
+def levels_by_day(lines, year):
+    if len(lines) != 7:
+        sys.exit(f"the grid needs 7 rows, Sunday to Saturday, got {len(lines)}")
     start = dt.date(year, 1, 1)
     first_row = (start.weekday() + 1) % 7  # calendar rows run Sunday..Saturday
+    levels = {}
     for row, line in enumerate(lines):
         for col, ch in enumerate(line):
             day = start + dt.timedelta(days=col * 7 + row - first_row)
@@ -26,9 +29,15 @@ def grid_days(lines, year):
                 if ch.strip():
                     sys.exit(f"row {row} col {col} is outside {year} but holds {ch!r}")
                 continue
-            if not ch.isdigit() or int(ch) not in COMMITS_PER_LEVEL:
+            if ch not in "01234":
                 sys.exit(f"row {row} col {col} ({day}) needs a digit 0-4, got {ch!r}")
-            yield day, int(ch)
+            levels[day] = int(ch)
+    days_in_year = (dt.date(year + 1, 1, 1) - start).days
+    if len(levels) != days_in_year:
+        sys.exit(f"the grid covers {len(levels)} of the {days_in_year} days in {year}")
+    if 4 not in levels.values():
+        sys.exit("the grid needs at least one 4: GitHub scales every shade to the busiest day")
+    return levels
 
 
 def existing_contributions(user, year):
@@ -63,11 +72,11 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
 
-    days = dict(grid_days(a.grid.read_text().splitlines(), a.year))
+    levels = levels_by_day(a.grid.read_text().splitlines(), a.year)
     have = existing_contributions(a.user, a.year) if a.user else {}
     if have and max(have.values()) > max(COMMITS_PER_LEVEL.values()):
         sys.exit(f"an existing day has {max(have.values())} contributions; it would rescale every shade")
-    plan = {d: COMMITS_PER_LEVEL[lvl] - have.get(d, 0) for d, lvl in sorted(days.items())}
+    plan = {d: COMMITS_PER_LEVEL[lvl] - have.get(d, 0) for d, lvl in sorted(levels.items())}
     clash = [d for d, n in plan.items() if n < 0]
     if clash:
         sys.exit(f"existing contributions exceed the target shade on {clash}")
