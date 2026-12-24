@@ -51,6 +51,14 @@ def existing_contributions(user, year):
             for w in weeks for d in w["contributionDays"] if d["contributionCount"]}
 
 
+def require_empty_repository():
+    log = subprocess.run(["git", "rev-list", "-n1", "--all"], stdout=subprocess.PIPE)
+    if log.returncode:
+        sys.exit("run this inside a new, empty git repository")
+    if log.stdout:
+        sys.exit("this repository already has commits; paint into a new, empty one")
+
+
 def commit(day, n, trailers):
     stamp = f"{day.isoformat()}T12:00:00+00:00"  # midday keeps the day stable in any viewer's timezone
     env = {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
@@ -83,6 +91,7 @@ def main():
     print(f"{sum(plan.values())} commits over {sum(1 for n in plan.values() if n)} days")
     if a.dry_run:
         return
+    require_empty_repository()
     for day, n in plan.items():
         for i in range(n):
             commit(day, i + 1, a.trailer)

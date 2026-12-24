@@ -1,10 +1,18 @@
+import collections
+import contextlib
 import datetime as dt
+import io
+import os
 import pathlib
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 
 import paint
 
-ART = pathlib.Path(__file__).with_name("art.txt").read_text().splitlines()
+ART_FILE = pathlib.Path(__file__).resolve().with_name("art.txt")
+ART = ART_FILE.read_text().splitlines()
 
 
 class GridTest(unittest.TestCase):
@@ -35,6 +43,68 @@ class GridTest(unittest.TestCase):
 
     def test_rejects_a_grid_whose_darkest_shade_would_be_rescaled(self):
         self.assert_rejected([line.replace("4", "3") for line in ART], "at least one 4")
+
+
+class PaintTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(scratch.name)
+        inherited = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        isolated = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CEILING_DIRECTORIES": str(pathlib.Path(scratch.name).resolve().parent),
+                    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        env = mock.patch.dict(os.environ, {**inherited, **isolated}, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+
+        first_week = {dt.date(2025, 1, 1): "4", dt.date(2025, 1, 2): "2"}
+        rows = [""] * 7
+        for i in range(-3, 365):
+            day = dt.date(2025, 1, 1) + dt.timedelta(days=i)
+            rows[(i + 3) % 7] += first_week.get(day, "0") if day.year == 2025 else " "
+        pathlib.Path("grid.txt").write_text("\n".join(rows))
+
+    def paint(self, *options, existing=None):
+        with mock.patch("sys.argv", ["paint.py", "grid.txt", "2025", *options]), \
+                mock.patch("paint.existing_contributions", return_value=existing or {}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            paint.main()
+
+    def commits_per_day(self):
+        log = subprocess.run(["git", "log", "--format=%ad %cd", "--date=iso"], check=True, capture_output=True, text=True)
+        return collections.Counter(log.stdout.splitlines())
+
+    def test_commits_reach_each_shade_net_of_existing_contributions(self):
+        subprocess.run(["git", "init", "-q"], check=True)
+        self.paint("--user", "someone", existing={dt.date(2025, 1, 2): 1})
+        jan_1, jan_2 = "2025-01-01 12:00:00 +0000", "2025-01-02 12:00:00 +0000"
+        self.assertEqual(self.commits_per_day(), {f"{jan_1} {jan_1}": 8, f"{jan_2} {jan_2}": 2})
+
+    def test_dry_run_commits_nothing(self):
+        subprocess.run(["git", "init", "-q"], check=True)
+        self.paint("--dry-run")
+        self.assertFalse(pathlib.Path(paint.CANVAS).exists())
+
+    def test_refuses_contributions_it_cannot_subtract(self):
+        for day, count in ((dt.date(2025, 1, 2), 4), (dt.date(2025, 1, 1), 9)):
+            with self.subTest(count), self.assertRaisesRegex(SystemExit, "existing"):
+                self.paint("--user", "someone", existing={day: count})
+
+    def test_refuses_a_repository_with_commits(self):
+        subprocess.run(["git", "init", "-q"], check=True)
+        self.paint()
+        painted = self.commits_per_day()
+        with self.assertRaisesRegex(SystemExit, "already has commits"):
+            self.paint()
+        self.assertEqual(self.commits_per_day(), painted)
+
+    def test_refuses_outside_a_repository(self):
+        with self.assertRaisesRegex(SystemExit, "empty git repository"):
+            self.paint()
+        self.assertFalse(pathlib.Path(paint.CANVAS).exists())
 
 
 if __name__ == "__main__":
