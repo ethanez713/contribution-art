@@ -43,10 +43,12 @@ def levels_by_day(lines, year):
 def existing_contributions(user, year):
     query = ('query($u:String!,$f:DateTime!,$t:DateTime!){user(login:$u){contributionsCollection(from:$f,to:$t)'
              '{contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}')
-    out = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-F", f"u={user}",
-                          "-F", f"f={year}-01-01T00:00:00Z", "-F", f"t={year}-12-31T23:59:59Z"],
-                         check=True, capture_output=True, text=True).stdout
-    weeks = json.loads(out)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    reply = subprocess.run(["gh", "api", "graphql", "-f", f"query={query}", "-f", f"u={user}",
+                            "-f", f"f={year}-01-01T00:00:00Z", "-f", f"t={year}-12-31T23:59:59Z"],
+                           stdout=subprocess.PIPE, text=True)
+    if reply.returncode:
+        sys.exit(f"could not read the contributions of {user}")
+    weeks = json.loads(reply.stdout)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
     return {dt.date.fromisoformat(d["date"]): d["contributionCount"]
             for w in weeks for d in w["contributionDays"] if d["contributionCount"]}
 

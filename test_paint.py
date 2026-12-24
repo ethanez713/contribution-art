@@ -2,6 +2,7 @@ import collections
 import contextlib
 import datetime as dt
 import io
+import json
 import os
 import pathlib
 import subprocess
@@ -43,6 +44,28 @@ class GridTest(unittest.TestCase):
 
     def test_rejects_a_grid_whose_darkest_shade_would_be_rescaled(self):
         self.assert_rejected([line.replace("4", "3") for line in ART], "at least one 4")
+
+
+class ExistingContributionsTest(unittest.TestCase):
+    def ask(self, returncode=0, stdout=""):
+        reply = subprocess.CompletedProcess([], returncode, stdout)
+        with mock.patch("subprocess.run", return_value=reply) as run:
+            return paint.existing_contributions("007", 2025), run.call_args.args[0]
+
+    def test_reads_the_days_that_have_contributions(self):
+        week = {"contributionDays": [{"date": "2025-01-01", "contributionCount": 0},
+                                     {"date": "2025-01-02", "contributionCount": 3}]}
+        calendar = {"contributionCalendar": {"weeks": [week]}}
+        found, _ = self.ask(stdout=json.dumps({"data": {"user": {"contributionsCollection": calendar}}}))
+        self.assertEqual(found, {dt.date(2025, 1, 2): 3})
+
+    def test_sends_the_login_as_a_literal_string(self):
+        _, command = self.ask(stdout='{"data":{"user":{"contributionsCollection":{"contributionCalendar":{"weeks":[]}}}}}')
+        self.assertEqual(command[command.index("u=007") - 1], "-f")
+
+    def test_a_failed_lookup_stops_the_run(self):
+        with self.assertRaisesRegex(SystemExit, "could not read the contributions of 007"):
+            self.ask(returncode=1)
 
 
 class PaintTest(unittest.TestCase):
