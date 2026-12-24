@@ -62,7 +62,7 @@ def require_empty_repository():
 
 
 def commit(day, n, trailers):
-    stamp = f"{day.isoformat()}T12:00:00+00:00"  # midday keeps the day stable in any viewer's timezone
+    stamp = f"{day.isoformat()}T12:00:00+00:00"  # GitHub counts the day in the commit's own UTC offset
     env = {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}
     with open(CANVAS, "a") as f:
         f.write(f"{day} {n}\n")
@@ -75,7 +75,7 @@ def commit(day, n, trailers):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("grid", type=pathlib.Path, help="7 lines, one column per week; ' ' for days outside the year")
+    p.add_argument("grid", type=pathlib.Path, help="7 lines, Sunday first, one column per week; ' ' for days outside the year")
     p.add_argument("year", type=int)
     p.add_argument("--user", help="GitHub login whose existing contributions to subtract (needs gh)")
     p.add_argument("--trailer", action="append", default=[], help="git trailer added to every commit")
